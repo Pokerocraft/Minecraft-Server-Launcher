@@ -1,0 +1,74 @@
+package com.servermanager;
+
+import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.JDABuilder;
+import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+
+public class DiscordBot {
+    private final ServerConfig config;
+    private JDA jda;
+
+    public DiscordBot(ServerConfig config) {
+        this.config = config;
+    }
+
+    /**
+     * Initializes the JDA client asynchronously using the server's specific token.
+     * @throws Exception Safety thing I guess.
+     */
+    public void start() throws Exception {
+        if (config.getToken() == null || config.getToken().startsWith("REPLACE_WITH_YOUR_")) {
+            System.out.println("[Discord] Invalid or Placeholder Token Found. Skipping I guess.");
+            return;
+        }
+        this.jda = JDABuilder.createDefault(config.getToken()).build().awaitReady();
+        System.out.println("[Discord] Successfully logged in as: " + jda.getSelfUser().getAsTag());
+    }
+
+    /**
+     * Sends general console log logs to the a configured Discord Channel
+     */
+    public void sendConsoleLog(String message) {
+        sendMessageToChannel(config.getLogsChannelId(), message);
+    }
+
+    /**
+     * Sends system alerts (Server Started / Server Stopped)
+     */
+    public void sendStatusAlert(String message) {
+        sendMessageToChannel(config.getStatusChannelId(), message);
+    }
+
+    /**
+     * Sends player event notifications (AKA, Player Join / Leave Logs)
+     */
+    public void sendPlayerAlert(String message) {
+        sendMessageToChannel(config.getJoinLogsChannelId(), message);
+    }
+
+    /**
+     * Internal thread-safe helper to fetch text channels and queue delivery
+     * @param channelId
+     * @param text
+     */
+    private void sendMessageToChannel(String channelId, String text) {
+        if (jda  == null || channelId == null || channelId.isEmpty() || channelId.contains("REPLACE_WITH_YOUR")) {
+            return;
+        }
+        try {
+            TextChannel channel = jda.getTextChannelById(channelId);
+            if (channel != null){
+                channel.sendMessage(text).queue();
+            }
+        } catch (Exception e) {
+            System.err.println("[Discord Error] Failed to route message to channel " + channelId + " : " + e.getMessage());
+        }
+    }
+
+    public void shutdown() {
+        if (jda != null){
+            System.out.println("[Discord] Shutting down JDA link safely...");
+            jda.shutdown();
+        }
+    }
+}
