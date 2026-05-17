@@ -1,0 +1,2 @@
+This is a rudimentary launcher that as of right now can run neoforge and vanilla servers. <br><br>
+If you want to run your own server, run the Java file called LauncherApp, it should make a new folder on your home directory (C:\Users\you on Windows, standard home directory on Linux) called mc_servers, move any server folder into there with the launcher config file found in the example server config, but replace stuff in there with your configuration.
