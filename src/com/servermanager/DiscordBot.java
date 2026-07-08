@@ -4,6 +4,9 @@ import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 
+/**
+ * The primary backend for allowing you to use Discord in case you have admins for your server
+ */
 public class DiscordBot {
     private final ServerConfig config;
     private JDA jda;
@@ -65,6 +68,9 @@ public class DiscordBot {
         }
     }
 
+    /**
+     * Allows for a safe shutdown of the Discord Bot
+     */
     public void shutdown() {
         if (jda != null){
             System.out.println("[Discord] Shutting down JDA link safely...");

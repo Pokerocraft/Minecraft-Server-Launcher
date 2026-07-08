@@ -24,6 +24,9 @@ public class ServerConfig {
 
     private String serverFolderName;
 
+    /**
+     * The type of Operating System the user is using
+     */
     public enum OSType {
         WINDOWS, LINUX, UNKNOWN;
 

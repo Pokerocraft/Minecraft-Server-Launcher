@@ -4,6 +4,9 @@ import java.io.*;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * This class handles everything related to the server itself. It runs the Discord Bot and the Server itself.
+ */
 public class MinecraftServer {
 
     private final ServerConfig config;
@@ -13,11 +16,19 @@ public class MinecraftServer {
     private BufferedWriter serverInputWriter;
     private boolean isRunning = false;
 
+    /**
+     * Gets configuration for use within this class, alongside the Discord Bot
+     * @param config Configuration File (JSON File)
+     */
     public MinecraftServer(ServerConfig config) {
         this.config = config;
         this.bot = new DiscordBot(config);
     }
 
+    /**
+     * Does separate threads to start up the server, by first launching playit.gg, and then configuring the server based on server config.
+     * @param onShutdownCallback
+     */
     public void start(Runnable onShutdownCallback) {
         if (isRunning) return;
         isRunning = true;
@@ -29,6 +40,7 @@ public class MinecraftServer {
 
                 bot.start();
                 bot.sendStatusAlert("Server **" + config.getServerFolderName() + "** is starting up!");
+                //Boots a playit.gg tunnel
                 try {
                     ProcessBuilder playitBuilder; if (os == ServerConfig.OSType.WINDOWS) {
                         playitBuilder = new ProcessBuilder("C:\\Program Files\\playit_gg\\bin\\playit.exe");
@@ -43,23 +55,28 @@ public class MinecraftServer {
                 } catch (Exception e) {
                     System.err.println("[Launcher] Failed to boot the Playit tunnel... " + e.getMessage());
                 }
+                //Some Argument Generation to configure a server
                 List<String> args = new ArrayList<>();
                 args.add(config.getJavaPath());
                 args.add("-Xms" + config.getMinRam());
                 args.add("-Xmx" + config.getMaxRam());
+                //Case 1: Standard Jar execution (Vanilla, Fabric, Or old Forge)
                 if (config.getServerJarName() != null && !config.getServerJarName().isEmpty()) {
                     args.add("-jar");
                     args.add(config.getServerJarName());
-                } else {
-                    if (os == ServerConfig.OSType.WINDOWS) {
-                        args.add("@user_jvm_args.txt");
-                        args.add("@libraries/net/neoforged/neoforge/21.1.222/win_args.txt");
+                }
+                //Case 2: Modern Forge / Neoforge
+                else {
+                    args.add("@user_jvm_args.txt");
+                    File librariesDir = new File(serverDir, "libraries/net/neoforged/neoforge");
+                    if (!librariesDir.exists()) {
+                        librariesDir = new File(serverDir, "libraries/net/minecraftforge/forge");
+                    }
+                    String platformArgsPath = findPlatformArgsFile(librariesDir, os);
+                    if (platformArgsPath != null) {
+                        args.add("@" + platformArgsPath);
                     } else {
-                        args.add("@user_jvm_args.txt");
-                        File unixArgs = new File(serverDir, "libraries/net/neoforged/neoforge/21.1.222/unix_args.txt");
-                        if (unixArgs.exists()) {
-                            args.add("@libraries/net/neoforged/neoforge/21.1.222/unix_args.txt");
-                        }
+                        System.err.println("[Launcher Warning] Dynamic args file not found");
                     }
                 }
 
@@ -95,6 +112,40 @@ public class MinecraftServer {
     }
 
     /**
+     * Helper to find Forge/Neoforge Platform arguments without hardcoding versions
+     * @param baseLibDir
+     * @param system
+     * @return
+     */
+    private String findPlatformArgsFile(File baseLibDir, ServerConfig.OSType system) {
+        if (!baseLibDir.exists()) return null;
+        String targetFile = (system == ServerConfig.OSType.WINDOWS) ? "win_args.txt" : "unix_args.txt";
+        return searchForFile(baseLibDir, targetFile, baseLibDir.getParentFile().getParentFile().getParentFile());
+    }
+
+    /**
+     * Searches recursively to find a particular thing
+     * @param file
+     * @param targetName
+     * @param serverDir
+     * @return
+     */
+    private String searchForFile(File file, String targetName, File serverDir) {
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child: children) {
+                    String found = searchForFile(child, targetName, serverDir);
+                    if (found != null) return found;
+                }
+            }
+        } else if (file.getName().equals(targetName)) {
+            return serverDir.toURI().relativize(file.toURI()).getPath();
+        }
+        return null;
+    }
+
+    /**
      * Basically forwards the server logs to Discord
      * @param logLine Logs
      */
@@ -111,6 +162,9 @@ public class MinecraftServer {
         }
     }
 
+    /**
+     * Allows the server to safely shut down (So corruption doesn't happen)
+     */
     public void safeStop() {
         if (serverInputWriter != null && serverProcess != null && serverProcess.isAlive()) {
             try {

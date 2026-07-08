@@ -14,6 +14,9 @@ import javafx.stage.Stage;
 import java.io.File;
 import java.io.IOException;
 
+/**
+ * GUI for handling server stuff.
+ */
 public class ServerManagerGUI extends Application{
 
     private ListView<String> serverListView;
@@ -32,6 +35,10 @@ public class ServerManagerGUI extends Application{
         launch(args);
     }
 
+    /**
+     * Posts stuff to a {@link TextArea} to act as a sort of log for yourself
+     * @param message
+     */
     public static void logToConsole(String message) {
         if (consoleArea != null) {
             Platform.runLater(() -> {
@@ -40,6 +47,13 @@ public class ServerManagerGUI extends Application{
         }
     }
 
+    /**
+     * Method from {@link Application} class, used to set up the
+     * @param primaryStage the primary stage for this application, onto which
+     * the application scene can be set.
+     * Applications may create other stages, if needed, but they will not be
+     * primary stages.
+     */
     @Override
     public void start(Stage primaryStage){
         instance = this;
@@ -69,14 +83,14 @@ public class ServerManagerGUI extends Application{
         statusLabel = new Label("Status: Idle");
         statusLabel.setStyle("-fx-font-weight: bold;");
 
-        launchButton = new Button("🍾 Launch the Server (Dew It)");
+        launchButton = new Button("Launch the Server");
         launchButton.setMaxWidth(Double.MAX_VALUE);
 
-        safeStopButton = new Button("Stop Server (Safely 👍)");
+        safeStopButton = new Button("Stop Server");
         safeStopButton.setMaxWidth(Double.MAX_VALUE);
         safeStopButton.setDisable(true);
 
-        forceStopButton = new Button("Force Stop (Kills the Server)");
+        forceStopButton = new Button("Force Stop Server");
         forceStopButton.setMaxWidth(Double.MAX_VALUE);
         forceStopButton.setDisable(true);
 
@@ -186,6 +200,9 @@ public class ServerManagerGUI extends Application{
         primaryStage.show();
     }
 
+    /**
+     * Runs when the GUI is intended on stopping, meant to stop an active server, in the event that somebody accidentally closes the window without shutting down the server.
+     */
     @Override
     public void stop() {
         System.out.println("[Launcher] Main app windows closed. Beginning shutdown");
