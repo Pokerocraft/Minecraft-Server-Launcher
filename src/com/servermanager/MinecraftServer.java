@@ -1,6 +1,11 @@
 package com.servermanager;
 
-import java.io.*;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -15,14 +20,14 @@ public class MinecraftServer {
     private Process playitProcess;
     private BufferedWriter serverInputWriter;
     private boolean isRunning = false;
-
+    private int onlinePlayers = 0;
     /**
      * Gets configuration for use within this class, alongside the Discord Bot
      * @param config Configuration File (JSON File)
      */
     public MinecraftServer(ServerConfig config) {
         this.config = config;
-        this.bot = new DiscordBot(config);
+        this.bot = new DiscordBot(config, this);
     }
 
     /**
@@ -37,9 +42,13 @@ public class MinecraftServer {
             try {
                 File serverDir = new File(ServerConfig.getServersFolder(), config.getServerFolderName());
                 ServerConfig.OSType os = ServerConfig.OSType.detect();
-
-                bot.start();
-                bot.sendStatusAlert("Server **" + config.getServerFolderName() + "** is starting up!");
+                try {
+                    bot.start();
+                    bot.sendStatusAlert("Server **" + config.getServerFolderName() + "** is starting up!");
+                } catch (Exception botEx) {
+                    ServerManagerGUI.logToConsole("[Discord Warning] Bot failed to start: " + botEx.getMessage());
+                }
+                
                 //Boots a playit.gg tunnel
                 try {
                     ProcessBuilder playitBuilder; if (os == ServerConfig.OSType.WINDOWS) {
@@ -60,24 +69,29 @@ public class MinecraftServer {
                 args.add(config.getJavaPath());
                 args.add("-Xms" + config.getMinRam());
                 args.add("-Xmx" + config.getMaxRam());
-                //Case 1: Standard Jar execution (Vanilla, Fabric, Or old Forge)
-                if (config.getServerJarName() != null && !config.getServerJarName().isEmpty()) {
-                    args.add("-jar");
-                    args.add(config.getServerJarName());
-                }
-                //Case 2: Modern Forge / Neoforge
-                else {
+                
+                String type = config.getServerType().toUpperCase();
+                if (type.equals("FORGE") || type.equals("NEOFORGE")) {
                     args.add("@user_jvm_args.txt");
                     File librariesDir = new File(serverDir, "libraries/net/neoforged/neoforge");
                     if (!librariesDir.exists()) {
                         librariesDir = new File(serverDir, "libraries/net/minecraftforge/forge");
                     }
-                    String platformArgsPath = findPlatformArgsFile(librariesDir, os);
+                    String platformArgsPath = findPlatformArgsFile(librariesDir, serverDir, os);
                     if (platformArgsPath != null) {
                         args.add("@" + platformArgsPath);
                     } else {
-                        System.err.println("[Launcher Warning] Dynamic args file not found");
+                        ServerManagerGUI.logToConsole("[Launcher Error] Couldn't find Forge/NeoForge arguments file. Stopping");
+                        return;
                     }
+                }  else {
+                    if (config.getServerJarName() == null || config.getServerJarName().isEmpty()) {
+                        ServerManagerGUI.logToConsole("[Launcher Error] Missing 'serverJarName' in launcher config. Stopping");
+                        return;
+                    }
+                    args.add("-jar");
+                    args.add(config.getServerJarName());
+
                 }
 
                 args.add("nogui");
@@ -117,10 +131,10 @@ public class MinecraftServer {
      * @param system
      * @return
      */
-    private String findPlatformArgsFile(File baseLibDir, ServerConfig.OSType system) {
+    private String findPlatformArgsFile(File baseLibDir,File serverDir, ServerConfig.OSType system) {
         if (!baseLibDir.exists()) return null;
         String targetFile = (system == ServerConfig.OSType.WINDOWS) ? "win_args.txt" : "unix_args.txt";
-        return searchForFile(baseLibDir, targetFile, baseLibDir.getParentFile().getParentFile().getParentFile());
+        return searchForFile(baseLibDir, targetFile, serverDir);
     }
 
     /**
@@ -144,20 +158,53 @@ public class MinecraftServer {
         }
         return null;
     }
+    /**
+     * Allows you to remotely send commands to Minecraft, likely going to be used by Discord or the actual server launcher, or as people on Roblox like to say, FREE ADMIN!
+     */
+    public void sendCommand(String command) {
+        if (serverInputWriter != null && serverProcess != null && serverProcess.isAlive()) {
+            try {
+                serverInputWriter.write(command);
+                serverInputWriter.newLine();
+                serverInputWriter.flush();
+                ServerManagerGUI.logToConsole("> " + command);
+            } catch (IOException e) {
+                System.err.println("[Launcher] Failed to send command: " + e.getMessage());
+            }
+        }
+    }
 
     /**
      * Basically forwards the server logs to Discord
      * @param logLine Logs
      */
     private void parseAndRouteLog(String logLine) {
-        bot.sendConsoleLog("`" + logLine + "`");
-
-        if (logLine.contains("joined the game")) {
+        bot.sendConsoleLog(logLine);
+        int msgStart = logLine.indexOf("]: ");
+        String content = (msgStart != -1) ? logLine.substring(msgStart+3) : logLine;
+        if (content.startsWith("[Not Secure] ")) {
+            content = content.substring("[Not Secure] ".length());
+        }
+        if (content.contains("joined the game")) {
+            onlinePlayers++;
             bot.sendPlayerAlert("😸 " + logLine.substring(logLine.indexOf("]") + 2));
-        } else if (logLine.contains("left the game")) {
+            bot.updatePlayerStatus(onlinePlayers);
+        } else if (content.contains("left the game")) {
+            onlinePlayers = Math.max(0, onlinePlayers -1);
             bot.sendPlayerAlert("😿 " + logLine.substring(logLine.indexOf("]") + 2));
-        } else if (logLine.contains("Done (")) {
+            bot.updatePlayerStatus(onlinePlayers);
+        } else if (content.startsWith("<") && content.contains("> ")) {
+            int endBracket = content.indexOf("> ");
+            String player = content.substring(1, endBracket);
+            String msg = content.substring(endBracket + 2);
+            bot.sendChatMessage("**" + player + "**: " + msg);
+        } else if (content.startsWith("[Server] ")) {
+            String msg = content.substring(9);
+            bot.sendChatMessage("**[Server]**: " + msg);
+        }
+         else if (logLine.contains("Done (")) {
             bot.sendStatusAlert("Server's Up (Specifically **" + config.getServerFolderName() + "**)");
+            bot.updatePlayerStatus(0);
             ServerManagerGUI.updateStatusToOnline();
         }
     }
@@ -183,6 +230,7 @@ public class MinecraftServer {
      * Does some cleanup, drops network links, and stops the playit tunnel.
      */
     private void cleanShutdown() {
+        onlinePlayers = 0;
         bot.sendStatusAlert("Server's Shut Down... (Specifically **" + config.getServerFolderName() + "**)");
         bot.shutdown();
 

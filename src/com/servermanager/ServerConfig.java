@@ -1,28 +1,44 @@
 package com.servermanager;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
-
 import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+import javax.swing.JOptionPane;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 
 /**
  * This class acts as a data model for settings / JSON files
  */
 public class ServerConfig {
-
+    /** Bot Token for Discord Integration */
     private String token;
+    /** ID of Discord Channel for Logs */
     private String logsChannelId;
+    /** ID of Discord Channel for Status Updates */
     private String statusChannelId;
+    /** ID of Discord Channel for Join Logs */
     private String joinLogsChannelId;
+    /** Maximum RAM allocation for the server */
     private String maxRam;
+    /** Minimum RAM allocation for the server */
     private String minRam;
+    /** Not sure what I put this in for, but I guess it's the filename of the server executable */
     private String serverJarName;
+    /** Location to where Java Executable is located, for example, for Minecraft Java Version 26.2, I set this path to be C:\\Program Files\\Eclipse Adoptium\\jdk-25.0.3.9-hotspot\\bin\\java.exe */
     private String javaPath;
-
+    /** The Type of the Server, VANILLA is well, Vanilla Minecraft, the other options mentioned in the line are for mod loaders */
+    private String serverType; // Likely Options would be VANILLA, FORGE, FABRIC, or NEOFORGE
+    /**The name of the server's folder never seemingly configured as it takes the folder name by default*/
     private String serverFolderName;
+    /** ID of Discord Channel for Chat Messages */
+    private String chatChannelId;
 
     /**
      * The type of Operating System the user is using
@@ -50,6 +66,9 @@ public class ServerConfig {
         if (!serversDir.exists()) {
             serversDir.mkdirs();
             generateExampleTemplate(serversDir);
+        } else {
+            Path templateFolder = Paths.get(userHome, "mc_servers", "ExampleServerTemplate");
+            if (Files.isDirectory(templateFolder)) {} else {generateExampleTemplate(serversDir); System.out.println("Created an Example Template");}
         }
         return serversDir;
     }
@@ -69,9 +88,12 @@ public class ServerConfig {
         templateData.setLogsChannelId("REPLACE_WITH_YOUR_LOG_CHANNEL_ID");
         templateData.setStatusChannelId("REPLACE_WITH_YOUR_STATUS_CHANNEL_ID");
         templateData.setJoinLogsChannelId("REPLACE_WITH_YOUR_JOIN_LOG_CHANNEL_ID");
+        templateData.setChatChannelId("REPLACE_WITH_YOUR_CHAR_CHANNEL_ID");
         templateData.setMinRam("4G");
         templateData.setMaxRam("6G");
         templateData.setJavaPath("REPLACE_WITH_YOUR_JAVA_BINARY_PATH");
+        templateData.setServerJarName("server.jar");
+        templateData.setServerType("VANILLA"); 
 
         Gson gson = new GsonBuilder().setPrettyPrinting().create();
         try (FileWriter writer = new FileWriter(templateJson)) {
@@ -79,13 +101,14 @@ public class ServerConfig {
         } catch (IOException e) {
             System.err.println("Crud, I couldn't make the example template... " + e.getMessage());
         }
+        JOptionPane.showMessageDialog(null, "An example server folder was generated with a launcher configuration file, if you decide to host a server, copy that file into your server, and you should be able to edit the rest inside of the program itself.");
     }
 
     /**
      * Loads launcher.config.json within your server config
-     * @param serverFolder
-     * @return
-     * @throws IOException
+     * @param serverFolder Location of the Server
+     * @return Returns the Config to be used by {@link MinecraftServer} and also {@link DiscordBot} so you know the server name, and can likely open up a settings gui or the launcher_config json file to see stuff.
+     * @throws IOException Probably if there's some issue regarding input or output.
      */
     public static ServerConfig loadFromFolder(File serverFolder) throws IOException {
         File configFile = new File(serverFolder, "launcher_config.json");
@@ -95,10 +118,23 @@ public class ServerConfig {
         try (FileReader reader = new FileReader(configFile)) {
             Gson gson = new Gson();
             ServerConfig config = gson.fromJson(reader, ServerConfig.class);
-            if (config != null) {
-                config.setServerFolderName(serverFolder.getName());
+            if (config == null) {
+                config = new ServerConfig();
             }
+            config.setServerFolderName(serverFolder.getName());
             return config;
+        }
+    }
+    /**
+     * Essentially a method to allow you to save current config to the launcher config file, mainly here for GUI settings integration.
+     * @param serverFolder Location of the Server
+     * @throws IOException Probably if there's some issue regarding input or output.
+     */
+    public void saveToFolder(File serverFolder) throws IOException {
+        File configFile = new File(serverFolder, "launcher_config.json");
+        Gson gson = new GsonBuilder().setPrettyPrinting().create();
+        try (FileWriter writer = new FileWriter(configFile)) {
+            gson.toJson(this, writer);
         }
     }
 
@@ -132,4 +168,10 @@ public class ServerConfig {
         : "java";
     }
     public void setJavaPath(String javaPath) {this.javaPath = javaPath;}
+
+    public String getServerType() {return serverType;}
+    public void setServerType(String serverType) {this.serverType = serverType;}
+
+    public String getChatChannelId() { return chatChannelId; }
+    public void setChatChannelId(String id) { this.chatChannelId = id; }
 }

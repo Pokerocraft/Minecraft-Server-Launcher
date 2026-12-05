@@ -1,18 +1,32 @@
 package com.servermanager;
 
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
+import net.dv8tion.jda.api.Permission;
+import net.dv8tion.jda.api.entities.Activity;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
+import net.dv8tion.jda.api.hooks.ListenerAdapter;
+import net.dv8tion.jda.api.requests.GatewayIntent;
 
 /**
  * The primary backend for allowing you to use Discord in case you have admins for your server
  */
-public class DiscordBot {
+public class DiscordBot extends ListenerAdapter{
     private final ServerConfig config;
+    private final MinecraftServer server;
     private JDA jda;
+    private ScheduledExecutorService logScheduler;
+    private final ConcurrentLinkedQueue<String> logQueue = new ConcurrentLinkedQueue<>();
 
-    public DiscordBot(ServerConfig config) {
+    public DiscordBot(ServerConfig config, MinecraftServer server) {
         this.config = config;
+        this.server = server;
     }
 
     /**
@@ -24,15 +38,74 @@ public class DiscordBot {
             System.out.println("[Discord] Invalid or Placeholder Token Found. Skipping I guess.");
             return;
         }
-        this.jda = JDABuilder.createDefault(config.getToken()).build().awaitReady();
+        this.jda = JDABuilder.createDefault(config.getToken())
+        .enableIntents(GatewayIntent.MESSAGE_CONTENT)
+        .addEventListeners(this)
+        .build()
+        .awaitReady();
+
         System.out.println("[Discord] Successfully logged in as: " + jda.getSelfUser().getAsTag());
+        this.logScheduler = Executors.newSingleThreadScheduledExecutor();
+        this.logScheduler.scheduleAtFixedRate(this::flushLogs, 1500, 1500, TimeUnit.MILLISECONDS);
+    }
+    @Override
+    public void onMessageReceived(MessageReceivedEvent event) {
+        System.out.println("Event Detected: " + event);
+        if (event.getAuthor().isBot()) return;
+        String channelId = event.getChannel().getId();
+        if (channelId.equals(config.getLogsChannelId())) {
+            if (event.getMember() != null && event.getMember().hasPermission(Permission.ADMINISTRATOR)) {
+                String cmd = event.getMessage().getContentRaw().trim();
+                if (!cmd.isEmpty()) {
+                    server.sendCommand(cmd);
+                    event.getMessage().addReaction(net.dv8tion.jda.api.entities.emoji.Emoji.fromUnicode("✔️")).queue();
+                }
+            }
+        }
+        else if (channelId.equals(config.getChatChannelId())) {
+            String user = event.getMember() != null ? event.getMember().getEffectiveName() : event.getAuthor().getName();
+            String msg = event.getMessage().getContentDisplay()
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"");
+            if (!msg.isEmpty()) {
+                String tellraw = String.format(
+                    "tellraw @a [\"\",{\"text\":\"[Discord] \",\"color\":\"blue\",\"bold\":true},{\"text\":\"%s: \",\"color\":\"aqua\"},{\"text\":\"%s\",\"color\":\"white\"}]",
+                user, msg
+                );
+                server.sendCommand(tellraw);
+            }
+        }
+    }
+
+    public void updatePlayerStatus(int count) {
+        if (jda != null) {
+            String label = config.getServerFolderName() + " | " + count +(count == 1 ? " player": " players");
+            jda.getPresence().setActivity(Activity.playing(label));
+        }
     }
 
     /**
      * Sends general console log logs to the a configured Discord Channel
      */
     public void sendConsoleLog(String message) {
-        sendMessageToChannel(config.getLogsChannelId(), message);
+        if (jda != null && config.getLogsChannelId() != null) {
+            logQueue.add(message);
+        }
+    }
+
+    private void flushLogs() {
+        if (logQueue.isEmpty() || jda == null) return;
+        StringBuilder batch = new StringBuilder();
+        while (!logQueue.isEmpty()) {
+            String line = logQueue.peek();
+            if (batch.length() + line.length() + 10 > 1900) {
+                break;
+            }
+            batch.append(logQueue.poll()).append("\n");
+        }
+        if (batch.length() > 0) {
+            sendMessageToChannel(config.getLogsChannelId(), "```\n" + batch.toString() + "```");
+        }
     }
 
     /**
@@ -47,6 +120,11 @@ public class DiscordBot {
      */
     public void sendPlayerAlert(String message) {
         sendMessageToChannel(config.getJoinLogsChannelId(), message);
+    }
+
+    public void sendChatMessage(String message) {
+        //String safeMessage = message.replace("@everyone", "(Player tried pinging everyone");
+        sendMessageToChannel(config.getChatChannelId(), message);
     }
 
     /**
@@ -74,6 +152,7 @@ public class DiscordBot {
     public void shutdown() {
         if (jda != null){
             System.out.println("[Discord] Shutting down JDA link safely...");
+            logScheduler.shutdown();
             jda.shutdown();
         }
     }
