@@ -1,0 +1,8 @@
+com\servermanager\LauncherApp.class
+com\servermanager\ServerConfig$OSType.class
+com\servermanager\MinecraftServer.class
+com\servermanager\ServerManagerGUI.class
+com\servermanager\ServerConfig.class
+com\servermanager\ServerManagerGUI$ServerEntry.class
+com\servermanager\DiscordBot.class
+com\servermanager\LauncherSettings.class

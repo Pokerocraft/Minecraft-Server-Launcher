@@ -2,6 +2,8 @@ package com.servermanager;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -10,19 +12,11 @@ import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
+import javafx.scene.Node;
 import javafx.scene.Scene;
-import javafx.scene.control.Alert;
-import javafx.scene.control.Button;
-import javafx.scene.control.ButtonType;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.Dialog;
-import javafx.scene.control.DialogPane;
-import javafx.scene.control.Label;
-import javafx.scene.control.ListView;
-import javafx.scene.control.PasswordField;
-import javafx.scene.control.TextArea;
-import javafx.scene.control.TextField;
+import javafx.scene.control.*;
 import javafx.scene.layout.*;
+import javafx.scene.paint.Color;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 
@@ -47,6 +41,8 @@ public class ServerManagerGUI extends Application{
 
     private static final ConcurrentLinkedQueue<String> uiLogQueue = new ConcurrentLinkedQueue<>();
     private static final AtomicBoolean uiFlushScheduled = new AtomicBoolean(false);
+    private LauncherSettings appSettings = LauncherSettings.load();
+    private Button themeButton;
 
     /**
      * Posts stuff to a {@link TextArea} to act as a sort of log for yourself, updated December 7th to be similar to Discord where I append characters so that way it doesn't have a panic attack for All the Mods 10
@@ -101,9 +97,10 @@ public class ServerManagerGUI extends Application{
         Button refreshButton = new Button("Refresh Server List");
         refreshButton.setMaxWidth(Double.MAX_VALUE);
         refreshButton.setOnAction(e -> {
-            if (activeServer == null);
-            refreshServerList();
-            statusLabel.setText("Status: Idle (No Server Chosen)");
+            if (activeServer == null) {
+                refreshServerList();
+                statusLabel.setText("Status: Idle (No Server Chosen)");
+            }
         });
 
         VBox leftPanel = new VBox(8, serverListView, refreshButton);
@@ -113,10 +110,15 @@ public class ServerManagerGUI extends Application{
         // --- Right Panel: Settings and Controls ---
         VBox controlPanel = new VBox(15);
         controlPanel.setPadding(new Insets(15));
-        controlPanel.setPrefWidth(220);
+        controlPanel.setPrefWidth(240);
+
+        primaryStage.setMinHeight(450);
+        primaryStage.setMinWidth(850);
 
         statusLabel = new Label("Status: Idle (No Server Chosen)");
         statusLabel.setStyle("-fx-font-weight: bold; -fx-text-fill: #FFFFFF; -fx-font-size: 14px;");
+        statusLabel.setWrapText(true);
+        statusLabel.setMaxWidth(Double.MAX_VALUE);
 
         launchButton = new Button("Launch the Server");
         launchButton.setMaxWidth(Double.MAX_VALUE);
@@ -132,11 +134,14 @@ public class ServerManagerGUI extends Application{
 
         editConfigButton = new Button("Edit Server Config");
         editConfigButton.setMaxWidth(Double.MAX_VALUE);
+
+        themeButton = new Button("Customize Theme");
+        themeButton.setMaxWidth(Double.MAX_VALUE);
         
         howToButton = new Button("How to Use This Launcher");
         howToButton.setMaxWidth(Double.MAX_VALUE);
 
-        controlPanel.getChildren().addAll(statusLabel, launchButton, safeStopButton, forceStopButton, editConfigButton, howToButton);
+        controlPanel.getChildren().addAll(statusLabel, launchButton, safeStopButton, forceStopButton, editConfigButton, themeButton, howToButton);
 
         // --- Center Panel: A Real Terminal Like Console ---
         consoleArea = new TextArea();
@@ -161,23 +166,12 @@ public class ServerManagerGUI extends Application{
         root.setRight(controlPanel);
         BorderPane.setMargin(consoleArea, new Insets(10, 0, 10, 10));
 
-        String darkGreenBackground = "-fx-background-color: #14532D;";
-        String listAndConsoleStyle = "-fx-control-inner-background: #041408; " + // Very dark green background
-                "-fx-text-fill: #4ADE80; " +                 // Neon terminal green text
-                "-fx-font-family: 'Consolas', 'Courier New', monospace; " +
-                "-fx-font-size: 12px;";
-        String buttonStyle = "-fx-background-color: #166534; " + // Medium dark green button
-                "-fx-text-fill: #FFFFFF; " +
-                "-fx-font-weight: bold; " +
-                "-fx-background-radius: 5px; " +
-                "-fx-cursor: hand;";
         
         // --- Who says we can't have AURA? ---
-        refreshButton.setStyle(buttonStyle);
-        leftPanel.setStyle(darkGreenBackground);
         editConfigButton.setOnAction(eh -> {
-            String selected = serverListView.getSelectionModel().getSelectedItem().folderName;
-            if (selected == null) return;
+            ServerEntry selectedEntry = serverListView.getSelectionModel().getSelectedItem();
+            if (selectedEntry == null) return;
+            String selected = selectedEntry.folderName;
             File serverDir = new File(ServerConfig.getServersFolder(), selected);
             try {
                 ServerConfig cfg = ServerConfig.loadOrCreate(serverDir);
@@ -185,11 +179,12 @@ public class ServerManagerGUI extends Application{
                 dialog.setTitle("Settings - " + selected);
                 dialog.initOwner(primaryStage);
                 DialogPane pane = dialog.getDialogPane();
+                applyDynamicCss(pane.getStylesheets());
                 pane.getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
-                pane.setStyle("-fx-background-color: #14532D;");
+                pane.setStyle("-fx-background-color: "+appSettings.getBgColor()+";");
                 String labelStyle = "-fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-font-size: 12px;";
-                String fieldStyle = "-fx-background-color: #041408; -fx-text-fill: #4ADE80; " +
-                            "-fx-border-color: #166534; -fx-border-radius: 4px; -fx-background-radius: 4px; " +
+                String fieldStyle = "-fx-background-color: "+appSettings.getInnerBgColor()+"; -fx-text-fill: "+appSettings.getTextColor()+"; " +
+                            "-fx-border-color: "+appSettings.getAccentColor()+"; -fx-border-radius: 4px; -fx-background-radius: 4px; " +
                             "-fx-font-family: 'Consolas', monospace;";
                 javafx.scene.layout.GridPane grid = new GridPane();
                 grid.setHgap(10); grid.setVgap(10); grid.setPadding(new Insets(15));
@@ -197,7 +192,7 @@ public class ServerManagerGUI extends Application{
         typeBox.setValue(cfg.getServerType());
         TextField jarField = new TextField(noNullStr(cfg.getServerExecutableName()));
         Button browseJarBtn = new Button("Browse...");
-        browseJarBtn.setStyle(buttonStyle);
+        browseJarBtn.setStyle(getButtonStyle());
         browseJarBtn.setOnAction(ev -> {
             FileChooser fc = new FileChooser();
             fc.setTitle("Select Server Executable");
@@ -220,7 +215,7 @@ public class ServerManagerGUI extends Application{
         TextField maxRamField = new TextField(noNullStr(cfg.getMaxRam()));
         TextField javaField = new TextField(noNullStr(cfg.getJavaPath()));
         Button browseJavaBtn = new Button("Browse...");
-        browseJavaBtn.setStyle(buttonStyle);
+        browseJavaBtn.setStyle(getButtonStyle());
         browseJavaBtn.setOnAction(ev -> {
             javafx.stage.FileChooser fc = new FileChooser();
             fc.setTitle("Select Java Executable");
@@ -268,8 +263,8 @@ public class ServerManagerGUI extends Application{
 
         Button okBtn = (Button) pane.lookupButton(ButtonType.OK);
         Button cancelBtn = (Button) pane.lookupButton(ButtonType.CANCEL);
-        okBtn.setStyle(buttonStyle);
-        cancelBtn.setStyle("-fx-background-color: #7F1D1D; -fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-background-radius: 5px; -fx-cursor: hand;");
+        okBtn.setStyle(getButtonStyle());
+        cancelBtn.setStyle("-fx-background-color: #374151; -fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-background-radius: 5px; -fx-cursor: hand;");
         if (dialog.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) {
             cfg.setServerType(typeBox.getValue());
             cfg.setServerExecutableName(noNullStr(jarField.getText()).trim());
@@ -297,10 +292,11 @@ public class ServerManagerGUI extends Application{
             helpDialog.setTitle("How to Use this Minecraft Server Manager");
             helpDialog.initOwner(primaryStage);
             DialogPane pane = helpDialog.getDialogPane();
+            applyDynamicCss(pane.getStylesheets());
             pane.getButtonTypes().add(ButtonType.CLOSE);
             Button closeBtn = (Button) pane.lookupButton(ButtonType.CLOSE);
-            closeBtn.setStyle(buttonStyle);
-            pane.setStyle("-fx-background-color: #14532D;");
+            closeBtn.setStyle(getButtonStyle());
+            pane.setStyle("-fx-background-color: " + appSettings.getBgColor() + ";");
 
             TextArea helpText = new TextArea(
                     "=== Quick Start Guide ===\n\n" +
@@ -329,31 +325,96 @@ public class ServerManagerGUI extends Application{
             helpText.setEditable(false);
             helpText.setWrapText(true);
             helpText.setPrefSize(560, 380);
-            helpText.setStyle(listAndConsoleStyle);
+            helpText.setStyle("-fx-control-inner-background: " + appSettings.getInnerBgColor() + "; " +
+                    "-fx-text-fill: " + appSettings.getTextColor() + "; " +
+                    "-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 12px");
 
             pane.setContent(helpText);
             helpDialog.showAndWait();
         });
+        themeButton.setOnAction(e -> {
+            Dialog<ButtonType> themeDialog = new Dialog<>();
+            themeDialog.setTitle("Customize Launcher Theme");
+            themeDialog.initOwner(primaryStage);
+            DialogPane pane = themeDialog.getDialogPane();
+            applyDynamicCss(pane.getStylesheets());
+            pane.getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+            pane.setStyle("-fx-background-color: " + appSettings.getBgColor() + ";");
+            String labelStyle = "-fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-font-size: 12px;";
+            String btnStyle = "-fx-background-color: " + appSettings.getAccentColor() + "; " +
+                    "-fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-background-radius: 5px; -fx-cursor: hand;";
+            ComboBox<String> presetBox = new ComboBox<>(FXCollections.observableArrayList(
+                    "Terminal-ish Green", "Deep Purple", "Blue", "Crimson", "Custom"
+            ));
+            presetBox.setValue(appSettings.getPreset());
+            ColorPicker bgPicker = new ColorPicker(Color.web(appSettings.getBgColor()));
+            ColorPicker innerPicker = new ColorPicker(Color.web(appSettings.getInnerBgColor()));
+            ColorPicker accentPicker = new ColorPicker(Color.web(appSettings.getAccentColor()));
+            ColorPicker textPicker = new ColorPicker(Color.web(appSettings.getTextColor()));
 
+            presetBox.setOnAction(ev -> {
+                switch (presetBox.getValue()) {
+                    case "Terminal-ish Green":
+                        bgPicker.setValue(Color.web("#14532D"));
+                        innerPicker.setValue(Color.web("#041408"));
+                        accentPicker.setValue(Color.web("#166534"));
+                        textPicker.setValue(Color.web("#4ADE80"));
+                        break;
+                    case "Deep Purple":
+                        bgPicker.setValue(Color.web("#2E1065"));
+                        innerPicker.setValue(Color.web("#0F0524"));
+                        accentPicker.setValue(Color.web("#5B21B6"));
+                        textPicker.setValue(Color.web("#C084FC"));
+                        break;
+                    case "Blue":
+                        bgPicker.setValue(Color.web("#1E3A8A"));
+                        innerPicker.setValue(Color.web("#07122E"));
+                        accentPicker.setValue(Color.web("#1D4ED8"));
+                        textPicker.setValue(Color.web("#60A5FA"));
+                        break;
+                    case "Crimson":
+                        bgPicker.setValue(Color.web("#7F1D1D"));
+                        innerPicker.setValue(Color.web("#1A0505"));
+                        accentPicker.setValue(Color.web("#B91C1C"));
+                        textPicker.setValue(Color.web("#F87171"));
+                        break;
+                }
+            });
+            //Essentially sets the preset box to custom whenever you change any of the color pickers
+            for (ColorPicker cp : new ColorPicker[]{bgPicker, innerPicker, accentPicker, textPicker}) {
+                cp.setOnAction(ev -> presetBox.setValue("Custom"));
+            }
 
-        root.setStyle(darkGreenBackground);
-        controlPanel.setStyle(darkGreenBackground);
-        serverListView.setStyle(
-                "-fx-background-color: #041408; " +
-                        "-fx-control-inner-background: #041408; " +
-                        "-fx-background-radius: 8px; " +
-                        "-fx-border-color: #166534; " +
-                        "-fx-border-width: 1.5px; " +
-                        "-fx-border-radius: 8px; " +
-                        "-fx-padding: 4px;"
-        );
-        consoleArea.setStyle(listAndConsoleStyle);
-        commandInput.setStyle(listAndConsoleStyle);
-        launchButton.setStyle(buttonStyle);
-        safeStopButton.setStyle(buttonStyle);
-        forceStopButton.setStyle(buttonStyle);
-        editConfigButton.setStyle(buttonStyle);
-        howToButton.setStyle(buttonStyle);
+            GridPane grid = new GridPane();
+            grid.setHgap(10);
+            grid.setVgap(10);
+            grid.setPadding(new Insets(15));
+
+            String[] labels = {"Preset:", "Window Background:", "Console / List Background:" , "Buttons & Borders:", "Console Text Color:"};
+            Node[] controls = {presetBox,bgPicker,innerPicker,accentPicker,textPicker};
+            for (int i = 0; i < labels.length; i++) {
+                Label lbl = new Label(labels[i]);
+                lbl.setStyle(labelStyle);
+                grid.addRow(i, lbl, controls[i]);
+            }
+
+            pane.setContent(grid);
+            ((Button) pane.lookupButton(ButtonType.OK)).setStyle(btnStyle);
+            ((Button) pane.lookupButton(ButtonType.CANCEL)).setStyle("-fx-background-color: #374151; -fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-background-radius: 5px; -fx-cursor: hand;");
+
+            if (themeDialog.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) {
+                appSettings.setPreset(presetBox.getValue());
+                appSettings.setBgColor(toHex(bgPicker.getValue()));
+                appSettings.setInnerBgColor(toHex(innerPicker.getValue()));
+                appSettings.setAccentColor(toHex(accentPicker.getValue()));
+                appSettings.setTextColor(toHex(textPicker.getValue()));
+                appSettings.save();
+
+                applyTheme(root, leftPanel, controlPanel, commandInput, new Button[]{launchButton, safeStopButton, forceStopButton, editConfigButton, howToButton, themeButton, refreshButton});
+            }
+        });
+
+        applyTheme(root, leftPanel, controlPanel, commandInput, new Button[]{launchButton, safeStopButton, forceStopButton, editConfigButton, howToButton, themeButton, refreshButton});
 
         // --- Single-Server Enforcement Listeners ---
         serverListView.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
@@ -361,7 +422,7 @@ public class ServerManagerGUI extends Application{
                 if (activeServer != null) {
                     launchButton.setDisable(true);
                     editConfigButton.setDisable(true);
-                    boolean matchesActive = newVal.equals(activeServerName);
+                    boolean matchesActive = newVal.folderName.equals(activeServerName);
                     safeStopButton.setDisable(!matchesActive);
                     forceStopButton.setDisable(!matchesActive);
                 } else {
@@ -383,7 +444,9 @@ public class ServerManagerGUI extends Application{
         });
 
         launchButton.setOnAction(e -> {
-            String selectedServer = serverListView.getSelectionModel().getSelectedItem().folderName;
+            ServerEntry selectedEntry = serverListView.getSelectionModel().getSelectedItem();
+            if (selectedEntry == null) return;
+            String selectedServer = selectedEntry.folderName;
             if (selectedServer == null || activeServer != null) return;
             File serverDir = new File(ServerConfig.getServersFolder(), selectedServer);
             try {
@@ -463,8 +526,9 @@ public class ServerManagerGUI extends Application{
                 activeServer.forceStop();
             }
         });
-
-        primaryStage.setScene(new Scene(root, 850, 450));
+        Scene scene = new Scene(root, 850, 450);
+        applyDynamicCss(scene.getStylesheets());
+        primaryStage.setScene(scene);
         primaryStage.show();
     }
 
@@ -522,6 +586,9 @@ public class ServerManagerGUI extends Application{
         });
     }
 
+    /**
+     * Refreshes the list on the side to show any recent updates.
+     */
     private void refreshServerList() {
         ObservableList<ServerEntry> entries = FXCollections.observableArrayList();
         File masterFolder = ServerConfig.getServersFolder();
@@ -552,6 +619,9 @@ public class ServerManagerGUI extends Application{
         return val != null ? val : "";
     }
 
+    /**
+     * Essentially a more packed String with 2 Strings inside it, mainly for the purpose of displaying a display name, and a folder name.
+     */
     private static class ServerEntry {
         final String folderName;
         final String displayName;
@@ -568,5 +638,80 @@ public class ServerManagerGUI extends Application{
             }
             return folderName;
         }
+    }
+
+    /**
+     * I guess a way to convert RGB I wanna say into Hex.
+     * @param c
+     * @return
+     */
+    private String toHex(javafx.scene.paint.Color c) {
+        return String.format("#%02X%02X%02X",
+                (int) (c.getRed() * 255),
+                (int) (c.getGreen() * 255),
+                (int) (c.getBlue() * 255));
+    }
+
+    /**
+     * Allows for Theme Customization
+     * @param root Primary Background
+     * @param leftPanel Server List and Reload Server List Button
+     * @param controlPanel Buttons for controlling the server, and learning how to use the launcher
+     * @param commandInput The location where you input commands
+     * @param buttons The numerous amount of buttons this GUI has for some reason.
+     */
+    private void applyTheme(BorderPane root, VBox leftPanel, VBox controlPanel, TextField commandInput, Button[] buttons) {
+        String bg = "-fx-background-color: " + appSettings.getBgColor() + "; ";
+        String inner = "-fx-control-inner-background: " + appSettings.getInnerBgColor() + "; " +
+                "-fx-text-fill: " + appSettings.getTextColor() + "; " +
+                "-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 12px";
+        String listStyle = "-fx-background-color: " + appSettings.getInnerBgColor() + "; " +
+                "-fx-control-inner-background: " + appSettings.getInnerBgColor() + "; " +
+                "-fx-background-radius: 8px; -fx-border-color: " + appSettings.getAccentColor() + "; " +
+                "-fx-border-width: 1.5px; -fx-border-radius: 8px; -fx-padding: 4px;";
+        String btnStyle = "-fx-background-color: " + appSettings.getAccentColor() + "; " +
+                "-fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-background-radius: 5px; -fx-cursor: hand;";
+        root.setStyle(bg);
+        leftPanel.setStyle(bg);
+        controlPanel.setStyle(bg);
+        serverListView.setStyle(listStyle);
+        consoleArea.setStyle(inner);
+        if (consoleArea.getScene() != null) applyDynamicCss(consoleArea.getScene().getStylesheets());
+        commandInput.setStyle(inner);
+        for (Button b : buttons) {
+            b.setStyle(btnStyle);
+        }
+    }
+
+    /**
+     * Helper method for certain buttons so that way they look like they actually have a theme, and also so that I don't get CSS errors.
+     * @return
+     */
+    private String getButtonStyle() {
+        return "-fx-background-color: " + appSettings.getAccentColor() + "; "+
+                "-fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-background-radius: 5px; -fx-cursor: hand;";
+    }
+    private void applyDynamicCss(ObservableList<String> stylesheets) {
+        try {
+            String css =
+                    ".scroll-bar:vertical, .scroll-bar:horizontal { -fx-background-color: " + appSettings.getInnerBgColor() + "; }\n" +
+                            ".scroll-bar .track { -fx-background-color: " + appSettings.getInnerBgColor() + "; -fx-border-color: transparent; }\n" +
+                            ".scroll-bar .thumb { -fx-background-color: " + appSettings.getAccentColor() + "; -fx-background-radius: 5px; }\n" +
+                            ".scroll-bar .increment-button, .scroll-bar .decrement-button { -fx-background-color: " + appSettings.getInnerBgColor() + "; -fx-padding: 2px; }\n" +
+                            ".scroll-bar .increment-arrow, .scroll-bar .decrement-arrow { -fx-background-color: " + appSettings.getTextColor() + "; }\n" +
+                            ".combo-box { -fx-background-color: " + appSettings.getInnerBgColor() + "; -fx-border-color: " + appSettings.getAccentColor() + "; -fx-border-radius: 4px; -fx-background-radius: 4px; }\n" +
+                            ".combo-box .list-cell { -fx-background-color: " + appSettings.getInnerBgColor() + "; -fx-text-fill: " + appSettings.getTextColor() + "; }\n" +
+                            ".combo-box-popup .list-view { -fx-background-color: " + appSettings.getInnerBgColor() + "; -fx-border-color: " + appSettings.getAccentColor() + "; }\n" +
+                            ".combo-box-popup .list-view .list-cell:hover, .combo-box-popup .list-view .list-cell:selected { -fx-background-color: " + appSettings.getAccentColor() + "; -fx-text-fill: #FFFFFF; }\n" +
+                            ".combo-box .arrow { -fx-background-color: " + appSettings.getTextColor() + "; }\n" +
+                            ".color-picker { -fx-background-color: " + appSettings.getInnerBgColor() + "; -fx-border-color: " + appSettings.getAccentColor() + "; -fx-border-radius: 4px; -fx-background-radius: 4px; }\n" +
+                            ".color-picker .color-picker-label { -fx-text-fill: " + appSettings.getTextColor() + "; }\n";
+            Path tempCss = Files.createTempFile("mc_launcher_theme_", ".css");
+            tempCss.toFile().deleteOnExit();
+            Files.writeString(tempCss, css);
+
+            stylesheets.removeIf(s -> s.contains("mc_launcher_theme_"));
+            stylesheets.add(tempCss.toUri().toString());
+        } catch (IOException ignored) {}
     }
 }

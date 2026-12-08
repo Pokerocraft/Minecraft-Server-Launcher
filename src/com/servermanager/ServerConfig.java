@@ -214,7 +214,7 @@ public class ServerConfig {
         File[] jars = serverDir.listFiles((dir, name) -> name.endsWith(".jar"));
         if (jars != null) {
             for (File jar : jars) {
-                java.util.regex.Matcher m = Pattern.compile("(1\\.\\d+(?:\\.\\d+)?)").matcher(jar.getName());
+                java.util.regex.Matcher m = Pattern.compile("((?:1\\.\\d+|2[6-9])(?:\\.\\d+)?)").matcher(jar.getName());
                 if (m.find()) return m.group(1);
             }
         }
