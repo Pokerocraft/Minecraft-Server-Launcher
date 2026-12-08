@@ -36,6 +36,12 @@ public class MinecraftServer {
      */
     public void start(Runnable onShutdownCallback) {
         if (isRunning) return;
+        int javaMajor = ServerConfig.getJavaMajorVersion(config.getJavaPath());
+        if (javaMajor == -1) {
+            ServerManagerGUI.logToConsole("[Launcher Error] Couldn't run Java at: " + config.getJavaPath() + ". Check 'Edit Server Config'.");
+            return;
+        } ServerManagerGUI.logToConsole("[Launcher] Detected Java " + javaMajor + " at " + config.getJavaPath());
+        String serverName = (config.getDisplayName() != null && !config.getDisplayName().isEmpty()) ? config.getDisplayName() : config.getServerFolderName();
         isRunning = true;
 
         new Thread(() -> {
@@ -44,7 +50,7 @@ public class MinecraftServer {
                 ServerConfig.OSType os = ServerConfig.OSType.detect();
                 try {
                     bot.start();
-                    bot.sendStatusAlert("Server **" + config.getServerFolderName() + "** is starting up!");
+                    bot.sendStatusAlert("Server **" + serverName + "** is starting up!");
                 } catch (Exception botEx) {
                     ServerManagerGUI.logToConsole("[Discord Warning] Bot failed to start: " + botEx.getMessage());
                 }
@@ -65,36 +71,59 @@ public class MinecraftServer {
                     System.err.println("[Launcher] Failed to boot the Playit tunnel... " + e.getMessage());
                 }
                 //Some Argument Generation to configure a server
+                String exec = config.getServerExecutableName() != null ? config.getServerExecutableName().trim() : "";
+                String execLower = exec.toLowerCase();
                 List<String> args = new ArrayList<>();
-                args.add(config.getJavaPath());
-                args.add("-Xms" + config.getMinRam());
-                args.add("-Xmx" + config.getMaxRam());
-                
-                String type = config.getServerType().toUpperCase();
-                if (type.equals("FORGE") || type.equals("NEOFORGE")) {
-                    args.add("@user_jvm_args.txt");
-                    File librariesDir = new File(serverDir, "libraries/net/neoforged/neoforge");
-                    if (!librariesDir.exists()) {
-                        librariesDir = new File(serverDir, "libraries/net/minecraftforge/forge");
-                    }
-                    String platformArgsPath = findPlatformArgsFile(librariesDir, serverDir, os);
-                    if (platformArgsPath != null) {
-                        args.add("@" + platformArgsPath);
-                    } else {
-                        ServerManagerGUI.logToConsole("[Launcher Error] Couldn't find Forge/NeoForge arguments file. Stopping");
-                        return;
-                    }
-                }  else {
-                    if (config.getServerJarName() == null || config.getServerJarName().isEmpty()) {
-                        ServerManagerGUI.logToConsole("[Launcher Error] Missing 'serverJarName' in launcher config. Stopping");
-                        return;
-                    }
-                    args.add("-jar");
-                    args.add(config.getServerJarName());
 
+                if (execLower.endsWith(".bat")){
+                    args.add("cmd.exe");
+                    args.add("/c");
+                    args.add(exec);
+                } else if (execLower.endsWith(".sh")) {
+                    File scriptFile = new File(serverDir, exec);
+                    if (scriptFile.exists()) {
+                        scriptFile.setExecutable(true); //Ensures that Linux doesn't get denied.
+                    }
+                    args.add("bash");
+                    args.add(exec);
+                } else {
+                    args.add(config.getJavaPath());
+                    args.add("-Xms" + config.getMinRam());
+                    args.add("-Xmx" + config.getMaxRam());
+
+                    String type = config.getServerType().toUpperCase();
+                    if (type.equals("FORGE") || type.equals("NEOFORGE")) {
+                        File userJvmArgs = new File(serverDir, "user_jvm_args.txt");
+                        if (userJvmArgs.exists()) {
+                            args.add("@user_jvm_args.txt");
+                        }
+                        File librariesDir = new File(serverDir, "libraries/net/neoforged/neoforge");
+                        if (!librariesDir.exists()) {
+                            librariesDir = new File(serverDir, "libraries/net/minecraftforge/forge");
+                        }
+                        String platformArgsPath = findPlatformArgsFile(librariesDir, serverDir, os);
+                        if (platformArgsPath != null) {
+                            args.add("@" + platformArgsPath);
+                        } else if (config.getServerExecutableName() != null && !config.getServerExecutableName().isEmpty()) {
+                            args.add("-jar");
+                            args.add(config.getServerExecutableName());
+                        } else {
+                            ServerManagerGUI.logToConsole("[Launcher Error] Couldn't find args.txt or a Legacy Forge JAR. Stopping.");
+                            return;
+                        }
+                    }  else {
+                        if (config.getServerExecutableName() == null || config.getServerExecutableName().isEmpty()) {
+                            ServerManagerGUI.logToConsole("[Launcher Error] Missing 'serverExecutableName' in launcher config. Stopping");
+                            return;
+                        }
+                        args.add("-jar");
+                        args.add(config.getServerExecutableName());
+
+                    }
+
+                    args.add("nogui");
                 }
 
-                args.add("nogui");
 
                 ProcessBuilder mcBuilder = new ProcessBuilder(args);
                 mcBuilder.directory(serverDir);
@@ -180,6 +209,7 @@ public class MinecraftServer {
      */
     private void parseAndRouteLog(String logLine) {
         bot.sendConsoleLog(logLine);
+        String serverTag = "[" + config.getDisplayName() + "] ";
         int msgStart = logLine.indexOf("]: ");
         String content = (msgStart != -1) ? logLine.substring(msgStart+3) : logLine;
         if (content.startsWith("[Not Secure] ")) {
@@ -187,23 +217,24 @@ public class MinecraftServer {
         }
         if (content.contains("joined the game")) {
             onlinePlayers++;
-            bot.sendPlayerAlert("😸 " + logLine.substring(logLine.indexOf("]") + 2));
+            bot.sendPlayerAlert("😸 " + serverTag + content);
             bot.updatePlayerStatus(onlinePlayers);
         } else if (content.contains("left the game")) {
             onlinePlayers = Math.max(0, onlinePlayers -1);
-            bot.sendPlayerAlert("😿 " + logLine.substring(logLine.indexOf("]") + 2));
+            bot.sendPlayerAlert("😿 " + serverTag + content);
             bot.updatePlayerStatus(onlinePlayers);
         } else if (content.startsWith("<") && content.contains("> ")) {
             int endBracket = content.indexOf("> ");
             String player = content.substring(1, endBracket);
             String msg = content.substring(endBracket + 2);
-            bot.sendChatMessage("**" + player + "**: " + msg);
+            bot.sendChatMessage(serverTag+"**" + player + "**: " + msg);
         } else if (content.startsWith("[Server] ")) {
             String msg = content.substring(9);
-            bot.sendChatMessage("**[Server]**: " + msg);
+            bot.sendChatMessage(serverTag+"**[Server]**: " + msg);
         }
          else if (logLine.contains("Done (")) {
-            bot.sendStatusAlert("Server's Up (Specifically **" + config.getServerFolderName() + "**)");
+            String serverName = (config.getDisplayName() != null && !config.getDisplayName().isEmpty()) ? config.getDisplayName() : config.getServerFolderName();
+            bot.sendStatusAlert("Server's Up (Specifically **" + serverName + "**)");
             bot.updatePlayerStatus(0);
             ServerManagerGUI.updateStatusToOnline();
         }
@@ -231,7 +262,8 @@ public class MinecraftServer {
      */
     private void cleanShutdown() {
         onlinePlayers = 0;
-        bot.sendStatusAlert("Server's Shut Down... (Specifically **" + config.getServerFolderName() + "**)");
+        String serverName = (config.getDisplayName() != null && !config.getDisplayName().isEmpty()) ? config.getDisplayName() : config.getServerFolderName();
+        bot.sendStatusAlert("Server's Shut Down... (Specifically **" + serverName + "**)");
         bot.shutdown();
 
         if (playitProcess != null && playitProcess.isAlive()) {
@@ -246,7 +278,8 @@ public class MinecraftServer {
      */
     public void forceStop() {
         if (serverProcess != null && serverProcess.isAlive()) {
-            serverProcess.destroy();
+            serverProcess.descendants().forEach(ProcessHandle::destroyForcibly);
+            serverProcess.destroyForcibly();
         }
     }
 }

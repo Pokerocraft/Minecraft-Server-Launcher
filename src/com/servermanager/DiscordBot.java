@@ -79,7 +79,7 @@ public class DiscordBot extends ListenerAdapter{
 
     public void updatePlayerStatus(int count) {
         if (jda != null) {
-            String label = config.getServerFolderName() + " | " + count +(count == 1 ? " player": " players");
+            String label = config.getDisplayName() + " | " + count +(count == 1 ? " player": " players");
             jda.getPresence().setActivity(Activity.playing(label));
         }
     }
