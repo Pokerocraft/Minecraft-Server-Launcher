@@ -4,6 +4,13 @@ out/
 !**/src/test/**/out/
 .kotlin
 
+### Builds ###
+target/
+*.zip
+*.tar.gz
+MinecraftServerManager/
+
+
 ### Eclipse ###
 .apt_generated
 .classpath
