@@ -53,3 +53,18 @@ This essentially allows you to do admin stuff, or chat from outside Minecraft in
 ---
 ## Source
 1. I guess clone this repo, open it in your Maven-compatible IDE of choice, and if you want to, you can build it from source, or you know, just run it from your IDE as well, if you do, LauncherApp.java is the one you want to run.
+
+##Downloading and Launching
+Prebuilt Binariesare available within the releases page.
+* **Windows (Standalone):** You'd want to download the `MinecraftServerManagerWindows.zip`, extract it, and then double click the executable (No separate Java install is needed to run the UI).
+* **Linux (Standalone):** You'd possibly want to download the `MinecraftServerManagerArchLinux.tar.gz`, then run `-tar -xzf MinecraftServerManagerArchLinux.tar.gz` and then run the application within the bin folder.
+* **Universal `.jar` (Requires Java 21+):**
+   *Linux / Git Bash / macOS: **
+      ```bash
+      java -jar mc-server-launcher-1.0.0.jar
+      ``` (If you have multiple java versions, look for the file path of where a particular java version is located, in Linux, it's likely in /usr/lib/jvm/java-.../bin/java, with the java-... part being a java package)
+   * **Windows Powershell** (In case you do have multiple versions)
+   ```powershell
+   & "C:\(Dependent on Java Path, usually inside of Program Files or Program Files (x86))\bin\java.exe -jar mc-server-launcher-1.0.0.jar
+   ```
+   * **Windows File Explorer:** Double clicking the `.jar` file in windows requires the `.jar` file association to pass `-jar`, or you could use the standalone Windows `.exe` bundle from releases.
